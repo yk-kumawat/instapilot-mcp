@@ -185,3 +185,97 @@ class InstagramClient:
             raise InstagramAPIError(
                 f"Could not connect to Meta API: {exc}"
             ) from exc
+
+
+    
+    
+    def compare_media_performance(
+        self, media_ids: list[str]
+    ) -> dict:
+        """Compare performance metrics across multiple posts."""
+
+        if not 2 <= len(media_ids) <= 5:
+            raise ValueError(
+                "Provide between 2 and 5 media IDs."
+            )
+
+        if len(set(media_ids)) != len(media_ids):
+            raise ValueError(
+                "Duplicate media IDs are not allowed."
+            )
+
+        results = []
+
+        for media_id in media_ids:
+            insights = self.get_media_insights(media_id)
+
+            metrics = {}
+
+            for metric in insights:
+                values = metric.get("values", [])
+                value = values[0].get("value") if values else None
+                metrics[metric["name"]] = value
+
+            reach = metrics.get("reach")
+            interactions = metrics.get("total_interactions")
+
+            engagement_rate = None
+
+            if isinstance(reach, (int, float)) and reach > 0:
+                if isinstance(interactions, (int, float)):
+                    engagement_rate = round(
+                        (interactions / reach) * 100, 2
+                    )
+
+            results.append({
+                "media_id": media_id,
+                "metrics": metrics,
+                "engagement_rate_by_reach_percent": engagement_rate
+            })
+
+        def best_post(metric_name):
+            candidates = [
+                post for post in results
+                if isinstance(post["metrics"].get(metric_name), (int, float))
+            ]
+
+            if not candidates:
+                return None
+
+            best = max(
+                candidates,
+                key=lambda post: post["metrics"][metric_name]
+            )
+
+            return {
+                "media_id": best["media_id"],
+                "value": best["metrics"][metric_name]
+            }
+
+        ranked_posts = sorted(
+            results,
+            key=lambda post: (
+                post["metrics"].get("total_interactions")
+                if isinstance(
+                    post["metrics"].get("total_interactions"),
+                    (int, float)
+                )
+                else -1
+            ),
+            reverse=True
+        )
+
+        for rank, post in enumerate(ranked_posts, start=1):
+            post["interaction_rank"] = rank
+
+        return {
+            "posts": ranked_posts,
+            "summary": {
+                "best_reach": best_post("reach"),
+                "most_views": best_post("views"),
+                "most_interactions": best_post("total_interactions")
+            }
+        }
+
+
+

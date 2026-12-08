@@ -22,3 +22,19 @@ def register_analytics_tools(mcp):
         """
         client = InstagramClient()
         return client.get_media_insights(media_id=media_id)
+
+
+
+    
+    @mcp.tool()
+    def compare_media_performance(
+        media_ids: list[str]
+    ) -> dict:
+        """
+        Compare Instagram posts using reach, views,
+        interactions, engagement rates and rankings.
+        """
+        client = InstagramClient()
+        return client.compare_media_performance(
+            media_ids=media_ids
+        )
