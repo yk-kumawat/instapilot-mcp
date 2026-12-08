@@ -143,3 +143,45 @@ class InstagramClient:
             raise InstagramAPIError(
                 f"Could not connect to Meta API: {exc}"
             ) from exc
+
+
+
+    def get_media_insights(self, media_id: str) -> list[dict]:
+        """Retrieve insights for an individual Instagram post or Reel."""
+
+        if not media_id or not media_id.strip():
+            raise ValueError("Media ID cannot be empty.")
+
+        url = f"{self.base_url}/{media_id}/insights"
+
+        headers = {
+            "Authorization": f"Bearer {self.access_token}"
+        }
+
+        params = {
+            "metric": "reach,views,total_interactions",
+        }
+
+        try:
+            response = httpx.get(
+                url,
+                headers=headers,
+                params=params,
+                timeout=30.0,
+            )
+
+            data = response.json()
+
+            if response.is_error:
+                error = data.get("error", {})
+                message = error.get(
+                    "message", "Unknown Meta API error"
+                )
+                raise InstagramAPIError(message)
+
+            return data.get("data", [])
+
+        except httpx.RequestError as exc:
+            raise InstagramAPIError(
+                f"Could not connect to Meta API: {exc}"
+            ) from exc
