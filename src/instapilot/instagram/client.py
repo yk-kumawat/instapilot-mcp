@@ -47,6 +47,7 @@ class InstagramClient:
                 message = error.get(
                     "message", "Unknown Meta API error"
                 )
+                print("META ERROR DETAILS:", error)
                 raise InstagramAPIError(message)
 
             return data
@@ -279,3 +280,205 @@ class InstagramClient:
 
 
 
+
+    def get_media_comments(
+        self, media_id: str, limit: int = 50
+    ) -> list[dict]:
+        """Retrieve comments on an Instagram post or Reel."""
+
+        if not media_id or not media_id.strip():
+            raise ValueError("Media ID cannot be empty.")
+
+        if not 1 <= limit <= 100:
+            raise ValueError("Limit must be between 1 and 100.")
+
+        url = f"{self.base_url}/{media_id}/comments"
+
+        headers = {
+            "Authorization": f"Bearer {self.access_token}"
+        }
+
+        params = {
+            "fields": "id,text,username,timestamp",
+            "limit": limit,
+        }
+
+        try:
+            response = httpx.get(
+                url,
+                headers=headers,
+                params=params,
+                timeout=30.0,
+            )
+
+            data = response.json()
+
+            if response.is_error:
+                error = data.get("error", {})
+                message = error.get(
+                    "message", "Unknown Meta API error"
+                )
+                raise InstagramAPIError(message)
+
+            return data.get("data", [])
+
+        except httpx.RequestError as exc:
+            raise InstagramAPIError(
+                f"Could not connect to Meta API: {exc}"
+            ) from exc
+
+    
+    def get_unanswered_comments(
+        self, media_id: str, limit: int = 50
+    ) -> list[dict]:
+        """Find comments without a reply from our account."""
+
+        if not media_id or not media_id.strip():
+            raise ValueError("Media ID cannot be empty.")
+
+        if not 1 <= limit <= 100:
+            raise ValueError("Limit must be between 1 and 100.")
+
+        profile = self.get_profile()
+        own_username = profile.get("username", "").casefold()
+
+        if not own_username:
+            raise InstagramAPIError(
+                "Could not identify the connected Instagram account."
+            )
+
+        # Retrieve original comments.
+        comments = self.get_media_comments(
+            media_id=media_id,
+            limit=limit
+        )
+
+        unanswered = []
+
+        for comment in comments:
+            comment_id = comment.get("id")
+
+            if not comment_id:
+                continue
+
+            # Retrieve replies for this individual comment.
+            url = f"{self.base_url}/{comment_id}/replies"
+
+            headers = {
+                "Authorization": f"Bearer {self.access_token}"
+            }
+
+            params = {
+                "fields": "id,text,username,timestamp,from,parent_id",
+                "limit": 100,
+            }
+
+            own_reply_found = False
+
+            try:
+                while True:
+                    response = httpx.get(
+                        url,
+                        headers=headers,
+                        params=params,
+                        timeout=30.0,
+                    )
+
+                    data = response.json()
+
+                    if response.is_error:
+                        error = data.get("error", {})
+                        message = error.get(
+                            "message", "Unknown Meta API error"
+                        )
+                        raise InstagramAPIError(message)
+
+                    replies = data.get("data", [])
+
+                    for reply in replies:
+                        author = reply.get("from") or {}
+
+                        reply_username = (
+                            author.get("username")
+                            or reply.get("username")
+                            or ""
+                        )
+
+                        if reply_username.casefold() == own_username:
+                            own_reply_found = True
+                            break
+
+                    if own_reply_found:
+                        break
+
+                    # Continue through additional reply pages.
+                    paging = data.get("paging", {})
+                    after = paging.get("cursors", {}).get("after")
+
+                    if not after or not paging.get("next"):
+                        break
+
+                    params["after"] = after
+
+            except httpx.RequestError as exc:
+                raise InstagramAPIError(
+                    f"Could not connect to Meta API: {exc}"
+                ) from exc
+
+            if not own_reply_found:
+                unanswered.append(comment)
+
+        return unanswered
+
+
+
+    def reply_to_comment(
+        self,
+        comment_id: str,
+        message: str
+    ) -> dict:
+        """Publish a reply to an Instagram comment."""
+
+        if not comment_id or not comment_id.strip():
+            raise ValueError("Comment ID cannot be empty.")
+
+        if not message or not message.strip():
+            raise ValueError("Reply message cannot be empty.")
+
+        url = f"{self.base_url}/{comment_id}/replies"
+
+        headers = {
+            "Authorization": f"Bearer {self.access_token}"
+        }
+
+        payload = {
+            "message": message.strip()
+        }
+
+        try:
+            response = httpx.post(
+                url,
+                headers=headers,
+                data=payload,
+                timeout=30.0,
+            )
+
+            data = response.json()
+
+            if response.is_error:
+                error = data.get("error", {})
+                raise InstagramAPIError(
+                    error.get("message", "Failed to reply to comment.")
+                )
+
+            return {
+                "success": True,
+                "comment_id": comment_id,
+                "reply": message.strip(),
+                "response": data
+            }
+
+        except httpx.RequestError as exc:
+            raise InstagramAPIError(
+                f"Could not connect to Meta API: {exc}"
+            ) from exc
