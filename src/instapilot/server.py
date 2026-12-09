@@ -4,6 +4,7 @@ from mcp.server import MCPServer
 from instapilot.tools.account import register_account_tools
 from instapilot.tools.analytics import register_analytics_tools
 from instapilot.tools.comments import register_comment_tools
+from instapilot.tools.publishing import register_publishing_tools
 
 
 # Initialize InstaPilot MCP server
@@ -14,6 +15,7 @@ mcp = MCPServer("InstaPilot MCP")
 register_account_tools(mcp)
 register_analytics_tools(mcp)
 register_comment_tools(mcp)
+register_publishing_tools(mcp)
 
 
 @mcp.tool()
