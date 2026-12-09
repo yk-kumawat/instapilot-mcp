@@ -155,3 +155,74 @@ def test_compare_media_rejects_duplicate_ids():
         client.compare_media_performance(
             ["media_1", "media_1"]
         )
+
+
+
+@pytest.mark.parametrize(
+    "invalid_media_id",
+    [123, None, True, 5.5]
+)
+def test_get_media_insights_rejects_invalid_id_types(
+    invalid_media_id
+):
+    client = create_test_client()
+
+    with pytest.raises(
+        ValueError,
+        match="Media ID must be a string"
+    ):
+        client.get_media_insights(invalid_media_id)
+
+
+@pytest.mark.parametrize(
+    "invalid_media_ids",
+    [
+        "media1,media2",
+        None,
+        123,
+        ["media1"],
+        ["media1", "media2", "media3",
+         "media4", "media5", "media6"]
+    ]
+)
+def test_compare_media_rejects_invalid_inputs(
+    invalid_media_ids
+):
+    client = create_test_client()
+
+    with pytest.raises(ValueError):
+        client.compare_media_performance(invalid_media_ids)
+
+
+@pytest.mark.parametrize(
+    "invalid_media_ids",
+    [
+        ["media1", ""],
+        ["media1", "   "],
+        ["media1", 123],
+        ["media1", None],
+        ["media1", True]
+    ]
+)
+def test_compare_media_rejects_invalid_media_ids(
+    invalid_media_ids
+):
+    client = create_test_client()
+
+    with pytest.raises(
+        ValueError,
+        match="Each media ID must be a non-empty string"
+    ):
+        client.compare_media_performance(invalid_media_ids)
+
+
+def test_compare_media_rejects_duplicates_after_trimming():
+    client = create_test_client()
+
+    with pytest.raises(
+        ValueError,
+        match="Duplicate media IDs"
+    ):
+        client.compare_media_performance(
+            ["media1", " media1 "]
+        )

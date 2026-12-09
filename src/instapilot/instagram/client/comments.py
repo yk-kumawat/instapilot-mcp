@@ -12,10 +12,19 @@ class CommentsClient(InstagramClient):
     ) -> list[dict]:
         """Retrieve comments on an Instagram post or Reel."""
 
-        if not media_id or not media_id.strip():
+        if not isinstance(media_id, str):
+            raise ValueError("Media ID must be a string.")
+        
+        if not media_id.strip():
             raise ValueError("Media ID cannot be empty.")
-
-        if not 1 <= limit <= 100:
+        
+        media_id = media_id.strip()
+        
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 100
+        ):
             raise ValueError("Limit must be between 1 and 100.")
 
         result = self._request(
@@ -28,19 +37,13 @@ class CommentsClient(InstagramClient):
         )
 
         return result.get("data", [])
-
-    def get_unanswered_comments(
+    
+    
+    def _find_unanswered_comments(
         self,
-        media_id: str,
-        limit: int = 50
+        comments: list[dict]
     ) -> list[dict]:
-        """Find comments without a reply from our account."""
-
-        if not media_id or not media_id.strip():
-            raise ValueError("Media ID cannot be empty.")
-
-        if not 1 <= limit <= 100:
-            raise ValueError("Limit must be between 1 and 100.")
+        """Identify comments without a reply from our account."""
 
         profile = self._request(
             method="GET",
@@ -54,11 +57,6 @@ class CommentsClient(InstagramClient):
             raise InstagramAPIError(
                 "Could not identify the connected Instagram account."
             )
-
-        comments = self.get_media_comments(
-            media_id=media_id,
-            limit=limit
-        )
 
         unanswered = []
 
@@ -110,6 +108,36 @@ class CommentsClient(InstagramClient):
                 unanswered.append(comment)
 
         return unanswered
+    
+
+    def get_unanswered_comments(
+        self,
+        media_id: str,
+        limit: int = 50
+    ) -> list[dict]:
+        """Find comments without a reply from our account."""
+
+        if not isinstance(media_id, str):
+            raise ValueError("Media ID must be a string.")
+
+        if not media_id.strip():
+            raise ValueError("Media ID cannot be empty.")
+
+        media_id = media_id.strip()
+    
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 100
+        ):
+            raise ValueError("Limit must be between 1 and 100.")
+
+        comments = self.get_media_comments(
+            media_id=media_id,
+            limit=limit
+        )
+
+        return self._find_unanswered_comments(comments)
 
     def reply_to_comment(
         self,
@@ -118,22 +146,32 @@ class CommentsClient(InstagramClient):
     ) -> dict:
         """Publish a reply to an Instagram comment."""
 
-        if not comment_id or not comment_id.strip():
+        if not isinstance(comment_id, str):
+            raise ValueError("Comment ID must be a string.")
+
+        if not comment_id.strip():
             raise ValueError("Comment ID cannot be empty.")
 
-        if not message or not message.strip():
+        comment_id = comment_id.strip()
+
+        if not isinstance(message, str):
+            raise ValueError("Reply message must be a string.")
+
+        if not message.strip():
             raise ValueError("Reply message cannot be empty.")
+
+        message = message.strip()
 
         result = self._request(
             method="POST",
             endpoint=f"/{comment_id}/replies",
-            data={"message": message.strip()}
+            data={"message": message}
         )
 
         return {
             "success": True,
             "comment_id": comment_id,
-            "reply": message.strip(),
+            "reply": message,
             "response": result
         }
 
@@ -149,16 +187,13 @@ class CommentsClient(InstagramClient):
             limit=limit
         )
 
-        unanswered = self.get_unanswered_comments(
-            media_id=media_id,
-            limit=limit
-        )
+        unanswered = self._find_unanswered_comments(comments)
 
         total_comments = len(comments)
         unanswered_count = len(unanswered)
 
         return {
-            "media_id": media_id,
+            "media_id": media_id.strip(),
             "total_comments": total_comments,
             "answered_comments": total_comments - unanswered_count,
             "unanswered_comments": unanswered_count,

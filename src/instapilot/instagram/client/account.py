@@ -19,8 +19,12 @@ class AccountClient(InstagramClient):
     def get_recent_media(self, limit: int = 5) -> list[dict]:
         """Retrieve recent Instagram posts and Reels."""
 
-        if not 1 <= limit <= 100:
-            raise ValueError("Limit must be between 1 and 100.")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 100
+        ):
+            raise ValueError("Limit must be an integer between 1 and 100.")
 
         result = self._request(
             method="GET",

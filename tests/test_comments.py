@@ -150,8 +150,8 @@ def test_analyze_media_comments(monkeypatch):
 
     monkeypatch.setattr(
         client,
-        "get_unanswered_comments",
-        lambda **kwargs: unanswered
+        "_find_unanswered_comments",
+        lambda comments: unanswered
     )
 
     result = client.analyze_media_comments("media_123")
@@ -161,3 +161,157 @@ def test_analyze_media_comments(monkeypatch):
     assert result["answered_comments"] == 2
     assert result["unanswered_comments"] == 1
     assert result["unanswered"] == unanswered
+
+@pytest.mark.parametrize(
+    "media_id",
+    [123, None, True, 5.5]
+)
+def test_get_media_comments_rejects_invalid_id_types(media_id):
+    client = create_test_client()
+
+    with pytest.raises(ValueError, match="Media ID must be a string"):
+        client.get_media_comments(media_id)
+        
+@pytest.mark.parametrize(
+    "limit",
+    [0, -1, 101, 1.5, "10", True, False, None]
+)
+def test_get_media_comments_rejects_invalid_limits(limit):
+    client = create_test_client()
+
+    with pytest.raises(
+        ValueError,
+        match="Limit must be between 1 and 100"
+    ):
+        client.get_media_comments("media_123", limit=limit)
+
+@pytest.mark.parametrize(
+    "media_id",
+    [123, None, True, 5.5]
+)
+def test_get_unanswered_comments_rejects_invalid_id_types(media_id):
+    client = create_test_client()
+
+    with pytest.raises(ValueError, match="Media ID must be a string"):
+        client.get_unanswered_comments(media_id)
+
+@pytest.mark.parametrize(
+    "limit",
+    [0, -1, 101, 1.5, "10", True, False, None]
+)
+def test_get_unanswered_comments_rejects_invalid_limits(limit):
+    client = create_test_client()
+
+    with pytest.raises(
+        ValueError,
+        match="Limit must be between 1 and 100"
+    ):
+        client.get_unanswered_comments("media_123", limit=limit)
+        
+        
+@pytest.mark.parametrize(
+    "comment_id",
+    [123, None, True, 5.5]
+)
+def test_reply_to_comment_rejects_invalid_id_types(comment_id):
+    client = create_test_client()
+
+    with pytest.raises(ValueError, match="Comment ID must be a string"):
+        client.reply_to_comment(comment_id, "Thank you!")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [123, None, True, 5.5]
+)
+def test_reply_to_comment_rejects_invalid_message_types(message):
+    client = create_test_client()
+
+    with pytest.raises(ValueError, match="Reply message must be a string"):
+        client.reply_to_comment("comment_123", message)
+
+
+def test_reply_to_comment_rejects_empty_comment_id():
+    client = create_test_client()
+
+    with pytest.raises(ValueError, match="Comment ID cannot be empty"):
+        client.reply_to_comment("   ", "Thank you!")
+
+@pytest.mark.parametrize(
+    "method_name",
+    ["get_media_comments", "get_unanswered_comments"]
+)
+def test_comment_methods_reject_whitespace_media_id(method_name):
+    client = create_test_client()
+
+    method = getattr(client, method_name)
+
+    with pytest.raises(ValueError, match="Media ID cannot be empty"):
+        method("   ")
+
+
+def test_get_media_comments_strips_media_id(monkeypatch):
+    client = create_test_client()
+    captured = {}
+
+    def mock_request(**kwargs):
+        captured.update(kwargs)
+        return {"data": []}
+
+    monkeypatch.setattr(client, "_request", mock_request)
+
+    client.get_media_comments("  media_123  ")
+
+    assert captured["endpoint"] == "/media_123/comments"
+
+
+def test_reply_to_comment_strips_comment_id(monkeypatch):
+    client = create_test_client()
+    captured = {}
+
+    def mock_request(**kwargs):
+        captured.update(kwargs)
+        return {"id": "reply_123"}
+
+    monkeypatch.setattr(client, "_request", mock_request)
+
+    result = client.reply_to_comment(
+        "  comment_123  ",
+        "  Thank you!  "
+    )
+
+    assert captured["endpoint"] == "/comment_123/replies"
+    assert captured["data"]["message"] == "Thank you!"
+    assert result["comment_id"] == "comment_123"
+
+
+def test_analyze_media_comments_fetches_comments_once(monkeypatch):
+    client = create_test_client()
+
+    call_count = {"count": 0}
+
+    def mock_get_comments(**kwargs):
+        call_count["count"] += 1
+        return [
+            {"id": "comment_1"},
+            {"id": "comment_2"}
+        ]
+
+    monkeypatch.setattr(
+        client,
+        "get_media_comments",
+        mock_get_comments
+    )
+
+    monkeypatch.setattr(
+        client,
+        "_find_unanswered_comments",
+        lambda comments: [comments[1]]
+    )
+
+    result = client.analyze_media_comments("media_123")
+
+    assert call_count["count"] == 1
+    assert result["total_comments"] == 2
+    assert result["answered_comments"] == 1
+    assert result["unanswered_comments"] == 1

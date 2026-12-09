@@ -81,6 +81,21 @@ def test_get_recent_media_rejects_invalid_limit():
 
     with pytest.raises(
         ValueError,
-        match="Limit must be between 1 and 100"
+        match="Limit must be an integer between 1 and 100"
     ):
         client.get_recent_media(limit=101)
+
+
+
+@pytest.mark.parametrize(
+    "invalid_limit",
+    [0, -1, 101, 1.5, "10", True, False, None]
+)
+def test_get_recent_media_rejects_invalid_limits(invalid_limit):
+    client = create_test_client()
+
+    with pytest.raises(
+        ValueError,
+        match="Limit must be an integer between 1 and 100"
+    ):
+        client.get_recent_media(limit=invalid_limit)

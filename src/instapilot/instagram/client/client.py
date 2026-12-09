@@ -9,6 +9,7 @@ class InstagramAPIError(Exception):
 
 
 class InstagramClient:
+    """Base client for communicating with the Meta Graph API."""
 
     def __init__(self):
         settings = get_settings()
@@ -46,21 +47,42 @@ class InstagramClient:
                 timeout=30.0
             )
 
-            result = response.json()
-
-            if response.is_error:
-                error = result.get("error", {})
-
-                raise InstagramAPIError(
-                    error.get(
-                        "message",
-                        "Unknown Meta API error"
-                    )
-                )
-
-            return result
+        except httpx.TimeoutException as exc:
+            raise InstagramAPIError(
+                "Meta API request timed out."
+            ) from exc
 
         except httpx.RequestError as exc:
             raise InstagramAPIError(
                 f"Could not connect to Meta API: {exc}"
             ) from exc
+
+        try:
+            result = response.json()
+
+        except ValueError as exc:
+            raise InstagramAPIError(
+                "Meta API returned an invalid JSON response."
+            ) from exc
+
+        if not isinstance(result, dict):
+            raise InstagramAPIError(
+                "Meta API returned an unexpected response format."
+            )
+
+        if response.is_error:
+            error = result.get("error", {})
+
+            if isinstance(error, dict):
+                message = error.get(
+                    "message",
+                    "Unknown Meta API error"
+                )
+            else:
+                message = "Unknown Meta API error"
+
+            raise InstagramAPIError(
+                f"Meta API error ({response.status_code}): {message}"
+            )
+
+        return result

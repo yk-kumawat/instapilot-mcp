@@ -25,8 +25,13 @@ class AnalyticsClient(InstagramClient):
     def get_media_insights(self, media_id: str) -> list[dict]:
         """Retrieve insights for an individual post or Reel."""
 
-        if not media_id or not media_id.strip():
+        if not isinstance(media_id, str):
+            raise ValueError("Media ID must be a string.")
+
+        if not media_id.strip():
             raise ValueError("Media ID cannot be empty.")
+
+        media_id = media_id.strip()
 
         result = self._request(
             method="GET",
@@ -44,15 +49,29 @@ class AnalyticsClient(InstagramClient):
     ) -> dict:
         """Compare performance metrics across multiple posts."""
 
+        if not isinstance(media_ids, list):
+            raise ValueError("Media IDs must be provided as a list.")
+        
         if not 2 <= len(media_ids) <= 5:
             raise ValueError(
                 "Provide between 2 and 5 media IDs."
             )
-
+        
+        if any(
+            not isinstance(media_id, str) or not media_id.strip()
+            for media_id in media_ids
+        ):
+            raise ValueError(
+                "Each media ID must be a non-empty string."
+            )
+        
+        media_ids = [media_id.strip() for media_id in media_ids]
+        
         if len(set(media_ids)) != len(media_ids):
             raise ValueError(
                 "Duplicate media IDs are not allowed."
             )
+
 
         results = []
 
