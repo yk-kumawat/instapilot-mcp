@@ -16,6 +16,8 @@ class Settings:
     meta_graph_api_version: str
     instagram_access_token: str
     instagram_user_id: str
+    worker_api_url: str
+    worker_api_secret: str
     app_env: str
 
 
@@ -27,6 +29,8 @@ def get_settings() -> Settings:
         "META_GRAPH_API_VERSION",
         "INSTAGRAM_ACCESS_TOKEN",
         "INSTAGRAM_USER_ID",
+        "WORKER_API_URL",
+        "WORKER_API_SECRET",
     ]
 
     missing = [
@@ -49,5 +53,7 @@ def get_settings() -> Settings:
         ),
         instagram_access_token=os.environ["INSTAGRAM_ACCESS_TOKEN"],
         instagram_user_id=os.environ["INSTAGRAM_USER_ID"],
+        worker_api_url=os.environ["WORKER_API_URL"].rstrip("/"),
+        worker_api_secret=os.environ["WORKER_API_SECRET"],
         app_env=os.getenv("APP_ENV", "development"),
     )

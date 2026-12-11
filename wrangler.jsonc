@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "instapilot-api",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-10",
+
+  "secrets": {
+    "required": [
+      "META_GRAPH_API_VERSION",
+      "INSTAGRAM_ACCESS_TOKEN",
+      "INSTAGRAM_USER_ID",
+      "WORKER_API_SECRET"
+    ]
+  },
+
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  },
+
+  "ratelimits": [
+    {
+      "name": "API_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "instapilot-db",
+      "database_id": "4c2b3ea6-5d70-4e57-8ef3-659e3faa4da7",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
