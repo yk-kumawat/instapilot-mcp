@@ -1,5 +1,234 @@
+import { createAuth, getAuthOptions } from "./auth/auth.js";
+
 function jsonResponse(data, status = 200) {
   return Response.json(data, { status });
+}
+
+async function getAuthenticatedSession(request, env) {
+  const auth = createAuth(env);
+
+  return auth.api.getSession({
+    headers: request.headers,
+    query: {
+      disableCookieCache: true,
+    },
+  });
+}
+
+function decodeBase64(value) {
+  const binary = atob(value);
+
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function encodeBase64(bytes) {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+async function getInstagramEncryptionKey(env) {
+  if (!env.INSTAGRAM_TOKEN_ENCRYPTION_KEY) {
+    throw new Error("Instagram token encryption is not configured.");
+  }
+
+  const rawKey = decodeBase64(env.INSTAGRAM_TOKEN_ENCRYPTION_KEY);
+
+  if (rawKey.byteLength !== 32) {
+    throw new Error("Instagram token encryption key must be 32 bytes.");
+  }
+
+  return crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
+
+async function encryptInstagramToken(token, env) {
+  if (typeof token !== "string" || !token) {
+    throw new Error("A valid Instagram access token is required.");
+  }
+
+  const key = await getInstagramEncryptionKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+
+  const encrypted = await crypto.subtle.encrypt(
+    {
+      name: "AES-GCM",
+      iv,
+    },
+    key,
+    new TextEncoder().encode(token),
+  );
+
+  return `v1.${encodeBase64(iv)}.${encodeBase64(new Uint8Array(encrypted))}`;
+}
+
+async function decryptInstagramToken(encryptedToken, env) {
+  if (typeof encryptedToken !== "string") {
+    throw new Error("A valid encrypted Instagram token is required.");
+  }
+
+  const parts = encryptedToken.split(".");
+
+  if (parts.length !== 3 || parts[0] !== "v1") {
+    throw new Error("Unsupported encrypted Instagram token format.");
+  }
+
+  const [, encodedIv, encodedData] = parts;
+
+  const iv = decodeBase64(encodedIv);
+  const encrypted = decodeBase64(encodedData);
+
+  if (iv.byteLength !== 12 || encrypted.byteLength < 16) {
+    throw new Error("Invalid encrypted Instagram token.");
+  }
+
+  const key = await getInstagramEncryptionKey(env);
+
+  const decrypted = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv,
+    },
+    key,
+    encrypted,
+  );
+
+  return new TextDecoder().decode(decrypted);
+}
+
+function generateInstagramOAuthState() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+async function hashInstagramOAuthState(state) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(state),
+  );
+
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function createInstagramAuthorizationUrl(state, env, redirectUri) {
+  if (!env.META_APP_ID || !env.META_LOGIN_CONFIG_ID) {
+    throw new Error("Meta OAuth configuration is incomplete.");
+  }
+
+  const version = env.META_GRAPH_API_VERSION;
+
+  if (!version) {
+    throw new Error("Meta Graph API version is not configured.");
+  }
+
+  const authorizationUrl = new URL(
+    `https://www.facebook.com/${version}/dialog/oauth`,
+  );
+
+  authorizationUrl.searchParams.set("client_id", env.META_APP_ID);
+  authorizationUrl.searchParams.set("redirect_uri", redirectUri);
+  authorizationUrl.searchParams.set("config_id", env.META_LOGIN_CONFIG_ID);
+  authorizationUrl.searchParams.set("response_type", "code");
+  authorizationUrl.searchParams.set("override_default_response_type", "true");
+  authorizationUrl.searchParams.set("state", state);
+
+  return authorizationUrl.toString();
+}
+
+async function exchangeInstagramAuthorizationCode(code, env, redirectUri) {
+  if (!env.META_APP_SECRET) {
+    throw new Error("Meta App Secret is not configured.");
+  }
+
+  const version = env.META_GRAPH_API_VERSION;
+
+  const endpoint = new URL(
+    `https://graph.facebook.com/${version}/oauth/access_token`,
+  );
+
+  endpoint.searchParams.set("client_id", env.META_APP_ID);
+  endpoint.searchParams.set("client_secret", env.META_APP_SECRET);
+  endpoint.searchParams.set("redirect_uri", redirectUri);
+  endpoint.searchParams.set("code", code);
+
+  const response = await fetch(endpoint.toString());
+  const result = await response.json();
+
+  if (!response.ok || result.error || !result.access_token) {
+    console.error("Meta authorization code exchange failed:", {
+      status: response.status,
+      error: result.error?.message || "Token exchange failed.",
+    });
+
+    throw new Error("Unable to exchange the Meta authorization code.");
+  }
+
+  return {
+    accessToken: result.access_token,
+    expiresIn:
+      Number.isFinite(result.expires_in) && result.expires_in > 0
+        ? result.expires_in
+        : null,
+  };
+}
+
+async function getAssignedInstagramAccounts(accessToken, env) {
+  const version = env.META_GRAPH_API_VERSION;
+
+  const endpoint = new URL(
+    `https://graph.facebook.com/${version}/me/assigned_instagram_accounts`,
+  );
+
+  endpoint.searchParams.set("fields", "id,username");
+  endpoint.searchParams.set("access_token", accessToken);
+
+  const response = await fetch(endpoint.toString());
+  const result = await response.json();
+
+  if (!response.ok || result.error) {
+    console.error("Instagram account discovery failed:", {
+      status: response.status,
+      error: result.error?.message || "Account discovery failed.",
+    });
+
+    throw new Error("Unable to retrieve assigned Instagram accounts.");
+  }
+
+  if (!Array.isArray(result.data)) {
+    throw new Error("Meta returned an invalid Instagram account list.");
+  }
+
+  return result.data.filter(
+    (account) =>
+      typeof account.id === "string" && typeof account.username === "string",
+  );
+}
+
+async function consumeInstagramOAuthState(state, env) {
+  if (typeof state !== "string" || !state) {
+    return null;
+  }
+
+  const stateHash = await hashInstagramOAuthState(state);
+  const now = new Date().toISOString();
+
+  const result = await env.DB.prepare(
+    `DELETE FROM instagram_oauth_states
+     WHERE state_hash = ?
+       AND expires_at > ?
+     RETURNING user_id`,
+  )
+    .bind(stateHash, now)
+    .first();
+
+  return result?.user_id || null;
 }
 
 async function parseJsonBody(request, maxBytes = 1024 * 1024) {
@@ -225,12 +454,392 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname.startsWith("/api/auth/")) {
+      const auth = createAuth(env);
+      return auth.handler(request);
+    }
+
+    if (url.pathname === "/api/account/check" && request.method === "POST") {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+
+      const { success: rateLimitSuccess } = await env.API_RATE_LIMITER.limit({
+        key: `account-check:${clientIp}`,
+      });
+
+      if (!rateLimitSuccess) {
+        return jsonResponse(
+          {
+            success: false,
+            error: "Too many requests. Please try again later.",
+          },
+          429,
+        );
+      }
+
+      try {
+        const parsedBody = await parseJsonBody(request);
+
+        if (!parsedBody.success) {
+          return jsonResponse(
+            {
+              success: false,
+              error: parsedBody.error,
+            },
+            parsedBody.status,
+          );
+        }
+
+        const email = parsedBody.data.email;
+
+        if (
+          typeof email !== "string" ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+        ) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "A valid email address is required.",
+            },
+            400,
+          );
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT id
+       FROM "user"
+       WHERE LOWER(email) = LOWER(?)
+       LIMIT 1`,
+        )
+          .bind(email.trim())
+          .first();
+
+        return jsonResponse({
+          success: true,
+          exists: Boolean(user),
+        });
+      } catch (error) {
+        console.error("Account check error:", error);
+
+        return jsonResponse(
+          {
+            success: false,
+            error: "Unable to check account status.",
+          },
+          500,
+        );
+      }
+    }
+
+    if (
+      url.pathname === "/api/instagram/connect" &&
+      request.method === "POST"
+    ) {
+      try {
+        // Verify that the request comes from the configured website.
+        const requestOrigin = request.headers.get("Origin");
+
+        if (
+          !requestOrigin ||
+          requestOrigin !== new URL(env.APP_BASE_URL).origin
+        ) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "Invalid request origin.",
+            },
+            403,
+          );
+        }
+
+        // Authenticate the user through Better Auth.
+        const session = await getAuthenticatedSession(request, env);
+
+        if (!session?.user?.id) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "Authentication required. Please sign in.",
+            },
+            401,
+          );
+        }
+
+        // Apply a per-user connection rate limit.
+        const { success: rateLimitSuccess } = await env.API_RATE_LIMITER.limit({
+          key: `instagram-connect:${session.user.id}`,
+        });
+
+        if (!rateLimitSuccess) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "Too many connection attempts. Please try again later.",
+            },
+            429,
+          );
+        }
+
+        // Generate OAuth state and store only its hash.
+        const state = generateInstagramOAuthState();
+        const stateHash = await hashInstagramOAuthState(state);
+
+        const now = new Date();
+        const expiresAt = new Date(
+          now.getTime() + 10 * 60 * 1000,
+        ).toISOString();
+
+        await env.DB.prepare(
+          `INSERT INTO instagram_oauth_states (
+        state_hash,
+        user_id,
+        expires_at,
+        created_at
+      )
+      VALUES (?, ?, ?, ?)`,
+        )
+          .bind(stateHash, session.user.id, expiresAt, now.toISOString())
+          .run();
+
+        // Meta redirects back to the Cloudflare Worker.
+        const redirectUri = `${url.origin}/api/instagram/callback`;
+
+        const authorizationUrl = createInstagramAuthorizationUrl(
+          state,
+          env,
+          redirectUri,
+        );
+
+        return jsonResponse({
+          success: true,
+          authorization_url: authorizationUrl,
+        });
+      } catch (error) {
+        console.error("Instagram connection initiation error:", error);
+
+        return jsonResponse(
+          {
+            success: false,
+            error: "Unable to initiate Instagram connection.",
+          },
+          500,
+        );
+      }
+    }
+
     if (url.pathname === "/" && request.method === "GET") {
       return jsonResponse({
         application: "InstaPilot",
         service: "Cloudflare Worker API",
         status: "running",
       });
+    }
+
+    if (
+      url.pathname === "/api/instagram/callback" &&
+      request.method === "GET"
+    ) {
+      const dashboardUrl = new URL("/dashboard", env.APP_BASE_URL);
+
+      const redirectToDashboard = (status, count = null) => {
+        dashboardUrl.searchParams.set("instagram", status);
+
+        if (count !== null) {
+          dashboardUrl.searchParams.set("accounts", String(count));
+        }
+
+        return Response.redirect(dashboardUrl.toString(), 303);
+      };
+
+      try {
+        const state = url.searchParams.get("state");
+
+        if (!state) {
+          return redirectToDashboard("invalid_state");
+        }
+
+        // Validate and consume the one-time OAuth state.
+        const userId = await consumeInstagramOAuthState(state, env);
+
+        if (!userId) {
+          return redirectToDashboard("invalid_state");
+        }
+
+        // Handle cancellation or denial from Meta.
+        if (url.searchParams.has("error")) {
+          console.error("Instagram authorization was denied:", {
+            error: url.searchParams.get("error"),
+          });
+
+          return redirectToDashboard("denied");
+        }
+
+        const code = url.searchParams.get("code");
+
+        if (!code) {
+          return redirectToDashboard("failed");
+        }
+
+        const redirectUri = `${url.origin}/api/instagram/callback`;
+
+        // Exchange authorization code for an access token.
+        const { accessToken, expiresIn } =
+          await exchangeInstagramAuthorizationCode(code, env, redirectUri);
+
+        // Discover all Instagram accounts assigned to this integration.
+        const accounts = await getAssignedInstagramAccounts(accessToken, env);
+
+        if (accounts.length === 0) {
+          return redirectToDashboard("no_accounts");
+        }
+
+        // Encrypt the access token before storing it.
+        const encryptedToken = await encryptInstagramToken(accessToken, env);
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+
+        const tokenExpiresAt = expiresIn
+          ? new Date(now.getTime() + expiresIn * 1000).toISOString()
+          : null;
+
+        // Check ownership before making any database changes.
+        for (const account of accounts) {
+          const existing = await env.DB.prepare(
+            `SELECT id, user_id
+         FROM instagram_accounts
+         WHERE instagram_user_id = ?
+         LIMIT 1`,
+          )
+            .bind(account.id)
+            .first();
+
+          if (existing && existing.user_id !== userId) {
+            return redirectToDashboard("account_in_use");
+          }
+        }
+
+        // Prepare account inserts or updates.
+        const statements = [];
+
+        for (const account of accounts) {
+          const existing = await env.DB.prepare(
+            `SELECT id
+         FROM instagram_accounts
+         WHERE instagram_user_id = ?
+           AND user_id = ?
+         LIMIT 1`,
+          )
+            .bind(account.id, userId)
+            .first();
+
+          if (existing) {
+            statements.push(
+              env.DB.prepare(
+                `UPDATE instagram_accounts
+             SET username = ?,
+                 access_token_encrypted = ?,
+                 token_expires_at = ?,
+                 status = 'connected',
+                 updated_at = ?
+             WHERE id = ?
+               AND user_id = ?`,
+              ).bind(
+                account.username,
+                encryptedToken,
+                tokenExpiresAt,
+                nowIso,
+                existing.id,
+                userId,
+              ),
+            );
+          } else {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO instagram_accounts (
+              id,
+              user_id,
+              instagram_user_id,
+              username,
+              access_token_encrypted,
+              token_expires_at,
+              status,
+              created_at,
+              updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'connected', ?, ?)`,
+              ).bind(
+                crypto.randomUUID(),
+                userId,
+                account.id,
+                account.username,
+                encryptedToken,
+                tokenExpiresAt,
+                nowIso,
+                nowIso,
+              ),
+            );
+          }
+        }
+
+        // Execute all account changes as one D1 batch.
+        await env.DB.batch(statements);
+
+        return redirectToDashboard("connected", accounts.length);
+      } catch (error) {
+        console.error("Instagram OAuth callback error:", error);
+
+        return redirectToDashboard("failed");
+      }
+    }
+
+    if (
+      url.pathname === "/api/instagram/accounts" &&
+      request.method === "GET"
+    ) {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+
+        if (!session?.user?.id) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "Authentication required. Please sign in.",
+            },
+            401,
+          );
+        }
+
+        const { results } = await env.DB.prepare(
+          `SELECT
+         id,
+         instagram_user_id,
+         username,
+         status,
+         token_expires_at,
+         created_at,
+         updated_at
+       FROM instagram_accounts
+       WHERE user_id = ?
+       ORDER BY created_at DESC`,
+        )
+          .bind(session.user.id)
+          .all();
+
+        return jsonResponse({
+          success: true,
+          accounts: results,
+        });
+      } catch (error) {
+        console.error("Instagram accounts retrieval error:", error);
+
+        return jsonResponse(
+          {
+            success: false,
+            error: "Unable to retrieve Instagram accounts.",
+          },
+          500,
+        );
+      }
     }
 
     if (url.pathname.startsWith("/api/")) {

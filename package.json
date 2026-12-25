@@ -5,5 +5,9 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261207.1": true
+  },
+  "dependencies": {
+    "better-auth": "^1.7.30",
+    "resend": "^6.44.0"
   }
 }
