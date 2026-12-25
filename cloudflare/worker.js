@@ -186,7 +186,7 @@ async function getAssignedInstagramAccounts(accessToken, env) {
     `https://graph.facebook.com/${version}/me/assigned_instagram_accounts`,
   );
 
-  endpoint.searchParams.set("fields", "id,username");
+  endpoint.searchParams.set("fields", "id,username,profile_picture_url");
   endpoint.searchParams.set("access_token", accessToken);
 
   const response = await fetch(endpoint.toString());
@@ -736,15 +736,17 @@ export default {
             statements.push(
               env.DB.prepare(
                 `UPDATE instagram_accounts
-             SET username = ?,
-                 access_token_encrypted = ?,
-                 token_expires_at = ?,
-                 status = 'connected',
-                 updated_at = ?
-             WHERE id = ?
-               AND user_id = ?`,
+                 SET username = ?,
+                     profile_picture_url = ?,
+                     access_token_encrypted = ?,
+                     token_expires_at = ?,
+                     status = 'connected',
+                     updated_at = ?
+                 WHERE id = ?
+                   AND user_id = ?`,
               ).bind(
                 account.username,
+                account.profile_picture_url || null,
                 encryptedToken,
                 tokenExpiresAt,
                 nowIso,
@@ -756,22 +758,24 @@ export default {
             statements.push(
               env.DB.prepare(
                 `INSERT INTO instagram_accounts (
-              id,
-              user_id,
-              instagram_user_id,
-              username,
-              access_token_encrypted,
-              token_expires_at,
-              status,
-              created_at,
-              updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, 'connected', ?, ?)`,
+                   id,
+                   user_id,
+                   instagram_user_id,
+                   username,
+                   profile_picture_url,
+                   access_token_encrypted,
+                   token_expires_at,
+                   status,
+                   created_at,
+                   updated_at
+                 )
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'connected', ?, ?)`,
               ).bind(
                 crypto.randomUUID(),
                 userId,
                 account.id,
                 account.username,
+                account.profile_picture_url || null,
                 encryptedToken,
                 tokenExpiresAt,
                 nowIso,
@@ -811,16 +815,17 @@ export default {
 
         const { results } = await env.DB.prepare(
           `SELECT
-         id,
-         instagram_user_id,
-         username,
-         status,
-         token_expires_at,
-         created_at,
-         updated_at
-       FROM instagram_accounts
-       WHERE user_id = ?
-       ORDER BY created_at DESC`,
+            id,
+            instagram_user_id,
+            username,
+            profile_picture_url,
+            status,
+            token_expires_at,
+            created_at,
+            updated_at
+          FROM instagram_accounts
+          WHERE user_id = ?
+          ORDER BY created_at DESC`,
         )
           .bind(session.user.id)
           .all();

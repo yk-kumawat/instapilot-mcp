@@ -23,7 +23,7 @@ export function getAuthOptions(env) {
       },
     },
 
-    trustedOrigins: [env.APP_BASE_URL],
+    trustedOrigins: [env.APP_BASE_URL, "http://localhost:3000"],
 
     socialProviders: {
       google: {
