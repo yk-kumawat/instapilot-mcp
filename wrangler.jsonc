@@ -6,7 +6,6 @@
 
   "vars": {
     "APP_BASE_URL": "http://localhost:3000",
-    "RESEND_FROM_EMAIL": "InstaPilot <onboarding@resend.dev>",
     "META_APP_ID": "2942310656149296",
     "META_LOGIN_CONFIG_ID": "1152378414171386",
     "GOOGLE_CLIENT_ID": "90699789492-ro17pddk77bo8t65p8089b7bd01ru748.apps.googleusercontent.com",
@@ -18,7 +17,6 @@
       "name": "instapilot-api",
       "vars": {
         "APP_BASE_URL": "https://app.instapilot.workers.dev",
-        "RESEND_FROM_EMAIL": "InstaPilot <onboarding@resend.dev>",
         "META_APP_ID": "2942310656149296",
         "META_LOGIN_CONFIG_ID": "1152378414171386",
         "GOOGLE_CLIENT_ID": "90699789492-ro17pddk77bo8t65p8089b7bd01ru748.apps.googleusercontent.com",

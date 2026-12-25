@@ -7,7 +7,7 @@
     "workerd@1.20261207.1": true
   },
   "dependencies": {
-    "better-auth": "^1.7.30",
-    "resend": "^6.44.0"
+    "@workermailer/smtp": "^0.2.1",
+    "better-auth": "^1.7.30"
   }
 }
